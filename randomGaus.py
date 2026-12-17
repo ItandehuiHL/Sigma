@@ -39,15 +39,12 @@ def cpk_estudio(upl, lwl, name):
         pythoncom.CoUninitialize()
 
 def _cpk_estudio(upl, lwl, name):
-    out_x = 1
-    out_r = 1
-
     u_lmt = upl
     l_lmt = lwl
     mean = (u_lmt + l_lmt) / 2
 
     mtb = win32com.client.Dispatch("Mtb.Application.1")
-    mtb.UserInterface.Visible = False
+    mtb.UserInterface.Visible = True
     mtb.UserInterface.DisplayAlerts = False
 
     columns = mtb.ActiveProject.ActiveWorksheet.Columns
@@ -85,6 +82,20 @@ def _cpk_estudio(upl, lwl, name):
     columns.Add().Name = "Status_R"
     columns.Add().Name = "Condition_X"
     columns.Add().Name = "Condition_R"
+    columns.Add().Name = "Sorted"
+    columns.Add().Name = "indice"
+    columns.Add().Name = "nTotal"
+    columns.Add().Name = "z"
+    columns.Add().Name = "DAcum"
+    columns.Add().Name = "LAcum"
+    columns.Add().Name = "OrderedDA"
+    columns.Add().Name = "LOrdDA"
+    columns.Add().Name = "Factor"
+    columns.Add().Name = "Termino"
+    columns.Add().Name = "Sigma"
+    columns.Add().Name = "2A"
+    columns.Add().Name = "2AAjusted"
+    columns.Add().Name = "P"
 
     command = f"Sixpack 'CPK' 5; Lspec {l_lmt}; Uspec {u_lmt}; Pooled; AMR; CCRbar; CCSbar; CCAMR; UnBiased; OBiased; Breakout 25; Target {mean}; Toler 6; CStat; Test 1."
     pp = f"Statistics 'CPK'; Mean 'Mean1'; StDeviation 'StDev1'. Let 'PPL' = ('Mean1'- {l_lmt})/((6/2)*'StDev1') \n Let 'PPU' = ({u_lmt}-'Mean1')/((6/2)*'StDev1')"
@@ -94,11 +105,13 @@ def _cpk_estudio(upl, lwl, name):
     columns.Item("LCL_R").SetData(0)
     columns.Item("A2").SetData(0.577)
     charts = f"Statistics 'CPK'; \n By 'Subgroup'; \n Expand; \n Range 'Range1'. Statistics 'Mean2' 'Range1'; By 'Subgroup'; GValues 'ByVar4'; Mean 'Mean4'-'Mean5'. Statistics 'Mean4' 'Mean5'; Mean 'Mean6'-'Mean7'. Let 'UCL_R' = 'Mean7' * 'D4'\n Let 'UCL_X' = 'Mean6' + 'A2' * 'Mean7' \n Let 'LCL_X' = 'Mean6' - 'A2' * 'Mean7' \n Formula 'Status_X' = ('Mean4'  > 'UCL_X') Or ('Mean4' < 'LCL_X') \n Formula 'Status_R' = ('Mean5'  > 'UCL_R') Or ('Mean5' < 'LCL_R') \n Formula 'Condition_X' = SUM('Status_X') \n Formula 'Condition_R' = SUM('Status_R')"
+    p = f"Sort 'CPK' 'Sorted';By 'CPK'.\nSet 'Indice'\n1( 1 : 125 / 1 )1\nEnd.\nLet 'nTotal' = N('Sorted')\nLet 'z' = ('Sorted'-'Mean1')/'StDev1'\nCDF 'z' 'DAcum';Normal 0.0 1.0.\nLet 'LAcum' = LN('DAcum')\nSort 'DAcum' 'OrderedDA';By 'DAcum';Descending 'DAcum'.\nLet 'LOrdDA' = LN(1-'OrderedDA')\nLet 'Factor' = 2 * 'Indice'-1\nLet 'Termino' = 'Factor' * ( 'LAcum' + 'LOrdDA')\nLet 'Sigma' = SUM('Termino')\nLet '2A' = -'nTotal'-(1/'nTotal')*'Sigma'\nLet '2AAjusted' = '2A'*(1+0.75/'nTotal'+2.25/'nTotal'**2)\nLet 'P' = IF('2AAjusted'>0.3,EXP(1.2937-5.709*'2AAjusted'+0.0186*('2AAjusted'^2)),IF('2AAjusted'>0.340,EXP(0.9177-4.279*'2AAjusted'-1.38*('2AAjusted'^2)),IF('2AAjusted'>0.200,1-EXP(-8.318+42.796*'2AAjusted'-59.938*('2AAjusted'^2)),1-EXP(-13.436+101.14*'2AAjusted'-223.73*('2AAjusted'^2)))))"
 
     mtb.ActiveProject.ExecuteCommand(command)
     mtb.ActiveProject.ExecuteCommand(pp)
     mtb.ActiveProject.ExecuteCommand(cp)
     mtb.ActiveProject.ExecuteCommand(charts)
+    mtb.ActiveProject.ExecuteCommand(p)
 
     output = mtb.ActiveProject.Commands.Item(1).Outputs.Item(1).Graph
     cur_dir = os.path.dirname(os.path.abspath(__file__))
@@ -114,6 +127,7 @@ def _cpk_estudio(upl, lwl, name):
     else:
         PPK = ppu
     print("PPK:", PPK)
+    
     cpl = format(float(columns.Item("CPL").GetData(1, 1)), ".2f")
     cpu = format(float(columns.Item("CPU").GetData(1, 1)), ".2f")
     if cpl < cpu:
@@ -122,11 +136,49 @@ def _cpk_estudio(upl, lwl, name):
         CPK = cpu
     print("CPK:", CPK)
 
+    p_calc = format(columns.Item("P").GetData(1, 1), ".3f")
+    print("P-Value:", p_calc)
+
     out_x = int(columns.Item("Condition_X").GetData(1, 1))
     out_r = int(columns.Item("Condition_R").GetData(1, 1))
     print(f"Datos fuera de rango X Chart: {out_x} \nDatos fuera de rango R Chart: {out_r}")
     mtb.Quit()
 
-    return(out_r, out_x, converted_image)
+    return(PPK, CPK, p_calc, out_r, out_x, converted_image)
 
-print(cpk_estudio(10, 2, "CPK.png"))
+def imr_estudio(upl, lwl, name):
+    pythoncom.CoInitialize()
+    try:
+        return _imr_estudio(upl, lwl, name)
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def _imr_estudio(upl, lwl, name):
+    u_lmt = upl
+    l_lmt = lwl
+    mean = (u_lmt + l_lmt) / 2
+
+    mtb = win32com.client.Dispatch("Mtb.Application.1")
+    mtb.UserInterface.Visible = True
+    mtb.UserInterface.DisplayAlerts = False
+
+    columns = mtb.ActiveProject.ActiveWorksheet.Columns
+    column = columns.Add()
+    column.Name = "IMR"
+    column.SetData(random_gaussian(u_lmt, l_lmt, 50))
+
+    command = "IMRChart 'IMR';Scale 2; LDisplay 1 1 1 0;HDisplay 1 0 0 0;Scale 1;LDisplay 1 1 1 0;HDisplay 1 0 0 0;AMR;RSPAN 2;Test 1 2 3 4 5 6 7 8;DefTest 1 3 2 9 3 6 4 14 5 2 6 4 7 15 8 8;Session;OutLabels;IGraph."
+    mtb.ActiveProject.ExecuteCommand(command)
+
+    output = mtb.ActiveProject.Commands.Item(1).Outputs.Item(1).Graph
+    cur_dir = os.path.dirname(os.path.abspath(__file__))
+    save_path = os.path.join(cur_dir, name)
+    output.SaveAs(save_path)
+    
+    converted_image = convert_image(save_path)
+
+    return converted_image
+
+
+print(_cpk_estudio(0.895, 0.642, "cpk_normalidad.png"))
