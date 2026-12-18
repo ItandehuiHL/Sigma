@@ -19,7 +19,6 @@ def random_gaussian(upl, lwl, len):
 
     number = random.uniform(2.5, 7.5)
     dev_std = (u_lmt - mean) / (3 * number)
-    print(f'CPK generado: {number}')
 
     while p_n < 0.05:
         gauss = []
@@ -28,7 +27,6 @@ def random_gaussian(upl, lwl, len):
             gauss.append(random.gauss(mean, dev_std))
         
         stat_n, p_n = stats.shapiro(gauss)
-        print(f'Normal distribution : {p_n}')
     return gauss
 
 def cpk_estudio(upl, lwl, name):
@@ -44,7 +42,7 @@ def _cpk_estudio(upl, lwl, name):
     mean = (u_lmt + l_lmt) / 2
 
     mtb = win32com.client.Dispatch("Mtb.Application.1")
-    mtb.UserInterface.Visible = True
+    mtb.UserInterface.Visible = False
     mtb.UserInterface.DisplayAlerts = False
 
     columns = mtb.ActiveProject.ActiveWorksheet.Columns
@@ -117,31 +115,26 @@ def _cpk_estudio(upl, lwl, name):
     cur_dir = os.path.dirname(os.path.abspath(__file__))
     save_path = os.path.join(cur_dir, name)
     output.SaveAs(save_path)
-
     converted_image = convert_image(save_path)
 
-    ppl = format(float(columns.Item("PPL").GetData(1, 1)), ".2f")
-    ppu = format(float(columns.Item("PPU").GetData(1, 1)), ".2f")
+    ppl = float(format(columns.Item("PPL").GetData(1, 1), ".2f"))
+    ppu = float(format(columns.Item("PPU").GetData(1, 1), ".2f"))
     if ppl < ppu:
         PPK = ppl
     else:
         PPK = ppu
-    print("PPK:", PPK)
     
-    cpl = format(float(columns.Item("CPL").GetData(1, 1)), ".2f")
-    cpu = format(float(columns.Item("CPU").GetData(1, 1)), ".2f")
+    cpl = float(format(columns.Item("CPL").GetData(1, 1), ".2f"))
+    cpu = float(format(columns.Item("CPU").GetData(1, 1), ".2f"))
     if cpl < cpu:
         CPK = cpl
     else:
         CPK = cpu
-    print("CPK:", CPK)
 
-    p_calc = format(columns.Item("P").GetData(1, 1), ".3f")
-    print("P-Value:", p_calc)
+    p_calc = float(format(columns.Item("P").GetData(1, 1), ".3f"))
 
     out_x = int(columns.Item("Condition_X").GetData(1, 1))
     out_r = int(columns.Item("Condition_R").GetData(1, 1))
-    print(f"Datos fuera de rango X Chart: {out_x} \nDatos fuera de rango R Chart: {out_r}")
     mtb.Quit()
 
     return(PPK, CPK, p_calc, out_r, out_x, converted_image)
@@ -158,9 +151,10 @@ def _imr_estudio(upl, lwl, name):
     u_lmt = upl
     l_lmt = lwl
     mean = (u_lmt + l_lmt) / 2
+    name = name
 
     mtb = win32com.client.Dispatch("Mtb.Application.1")
-    mtb.UserInterface.Visible = True
+    mtb.UserInterface.Visible = False
     mtb.UserInterface.DisplayAlerts = False
 
     columns = mtb.ActiveProject.ActiveWorksheet.Columns
@@ -169,7 +163,22 @@ def _imr_estudio(upl, lwl, name):
     column.SetData(random_gaussian(u_lmt, l_lmt, 50))
 
     command = "IMRChart 'IMR';Scale 2; LDisplay 1 1 1 0;HDisplay 1 0 0 0;Scale 1;LDisplay 1 1 1 0;HDisplay 1 0 0 0;AMR;RSPAN 2;Test 1 2 3 4 5 6 7 8;DefTest 1 3 2 9 3 6 4 14 5 2 6 4 7 15 8 8;Session;OutLabels;IGraph."
+    shifter = "mLag;Root  C1;Lags  1;After;TMethod."
+    outs = "Let 'RangoM' = ABS('IMR' - 'IMR_Lag1')\nLet 'B1' = MEAN('IMR')\nLet 'B2' = MEAN('RangoM')\nLet 'B3' = 'B1' + 3 * 'B2' / 1.128\nLet 'B4' = 'B1' - 3 * 'B2' / 1.128\nLet 'B5' = 3.267 * 'B2'\nLet 'OutI' = IF('IMR'>'B3' OR 'IMR'<'B4', 1, 0)\nLet 'OutM' = IF('RangoM'>'B5', 1, 0)\nLet 'TotalI' = SUM('OutI')\nLet 'TotalM' = SUM('OutM')"
+    
     mtb.ActiveProject.ExecuteCommand(command)
+    mtb.ActiveProject.ExecuteCommand(shifter)
+    columns.Add().Name = "RangoM"
+    columns.Add().Name = "B1"
+    columns.Add().Name = "B2"
+    columns.Add().Name = "B3"
+    columns.Add().Name = "B4"
+    columns.Add().Name = "B5"
+    columns.Add().Name = "OutI"
+    columns.Add().Name = "OutM"
+    columns.Add().Name = "TotalI"
+    columns.Add().Name = "TotalM"
+    mtb.ActiveProject.ExecuteCommand(outs)
 
     output = mtb.ActiveProject.Commands.Item(1).Outputs.Item(1).Graph
     cur_dir = os.path.dirname(os.path.abspath(__file__))
@@ -178,7 +187,11 @@ def _imr_estudio(upl, lwl, name):
     
     converted_image = convert_image(save_path)
 
-    return converted_image
+    out_i = int(columns.Item("TotalI").GetData(1, 1))
+    out_m = int(columns.Item("TotalM").GetData(1, 1))
+
+    return out_i, out_m, converted_image
 
 
-print(_cpk_estudio(0.895, 0.642, "cpk_normalidad.png"))
+#print(_cpk_estudio(0.895, 0.642, "cpk_normalidad.png"))
+#print(_imr_estudio(0.895, 0.642, "imr_limits.png"))
